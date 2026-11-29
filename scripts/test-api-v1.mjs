@@ -4,6 +4,7 @@
 //
 //   BASE_URL=http://localhost:3000 DEV_LOG=/path/to/dev-server.log \
 //   TEST_EMAIL=tester@example.com DEMO_EMAIL=review@example.com DEMO_CODE=424242 \
+//   DATABASE_URL=postgresql://postgres@127.0.0.1:54329/afp_test \
 //   node scripts/test-api-v1.mjs
 //
 // The dev server must run with RESEND_API_KEY unset so sign-in codes are
@@ -56,6 +57,89 @@ async function signIn(email) {
   });
   if (v.status !== 200) throw new Error(`verify-code ${v.status} ${JSON.stringify(v.body)}`);
   return v.body;
+}
+
+// The question is switched on and revealed from the website's admin pages, so
+// these tests flip those columns directly — only ever on a local database.
+async function bonusTests({ token, tester, kid, demoToken }) {
+  console.log("bonus point");
+  if (!/@(127\.0\.0\.1|localhost)[:/]/.test(process.env.DATABASE_URL ?? "")) {
+    console.log("  skip (set DATABASE_URL to the local test database)");
+    return;
+  }
+  const { PrismaClient } = await import("@prisma/client");
+  const db = new PrismaClient();
+  const week = await db.week.findFirst({ where: { weekNumber: 11, season: { year: new Date().getFullYear() } } });
+  const set = (data) => db.week.update({ where: { id: week.id }, data });
+  const original = week.introMarkdown;
+  const image = (auth) => fetch(`${BASE}/api/v1/bonus/image`, { headers: auth ? { Authorization: `Bearer ${auth}` } : {} });
+  const guess = (playerId, value) => call("PUT", "bonus/guess", { token, body: { playerId, guess: value } });
+  const writeIn = (playerId, name) => call("PUT", "bonus/name", { token, body: { playerId, name } });
+
+  try {
+    check("bonus requires auth", (await call("GET", "bonus")).status === 401);
+    const off = await call("GET", "bonus", { token });
+    check("not switched on → null", off.status === 200 && off.body.bonus === null, off.body);
+    const closed = await guess(tester.id, "BOY");
+    check("guess rejected while off", closed.status === 422 && /isn't open/.test(closed.body.error.message), closed.body);
+    check("picture hidden while off", (await image(token)).status === 404);
+
+    // data: URL stands in for the blob storage link.
+    const storage = "data:image/png;base64,iVBORw0KGgo=";
+    await set({ bonusEnabled: true, bonusAnswer: "GIRL", bonusRevealed: false, bonusHints: "Hints:\n1) first\n- second", bonusImageUrl: storage });
+    const other = await db.player.findFirst({ where: { name: "Other" } });
+    await db.bonusGuess.create({ data: { weekId: week.id, playerId: other.id, guess: "BOY", nameGuess: "SecretName" } });
+
+    const on = await call("GET", "bonus", { token });
+    const b = on.body.bonus;
+    check("live question returned", b?.weekNumber === 11 && b.heading === "Bonus point!" && b.hasImage === true && /Boy or girl/.test(b.question), on.body);
+    check("hints are cleaned up", JSON.stringify(b.hints) === JSON.stringify(["first", "second"]), b.hints);
+    check("only my players listed", b.players.some((p) => p.id === tester.id) && !b.players.some((p) => p.id === other.id), b.players);
+    check("answer, winners and write-ins withheld", b.revealedAnswer === null && b.winnerNames.length === 0 && b.nameGuesses.length === 0 && b.guessCount === 1, b);
+    const raw = JSON.stringify(on.body);
+    check("raw JSON leaks no write-in, answer or storage link", !raw.includes("SecretName") && !raw.includes("GIRL") && !raw.includes("data:image"), raw);
+    const pic = await image(token);
+    check("picture served to signed-in players", pic.status === 200 && pic.headers.get("content-type") === "image/png");
+    check("picture requires auth", (await image()).status === 401);
+
+    const early = await writeIn(tester.id, "Robin");
+    check("write-in needs a boy/girl guess first", early.status === 422 && /boy or girl first/.test(early.body.error.message), early.body);
+    check("bad choice rejected", (await guess(tester.id, "MAYBE")).status === 422);
+    const theirs = await guess(other.id, "GIRL");
+    check("someone else's player rejected", theirs.status === 422 && /isn't one of your players/.test(theirs.body.error.message), theirs.body);
+    const saved = await guess(tester.id, "GIRL");
+    check("guess saved, state returned", saved.status === 200 && saved.body.bonus.players.find((p) => p.id === tester.id).guess === "GIRL" && saved.body.bonus.guessCount === 2, saved.body);
+    check("second player guesses separately", (await guess(kid.id, "BOY")).status === 200);
+    const named = await writeIn(tester.id, "  Robin   Lee ");
+    check("write-in saved and tidied", named.body.bonus.players.find((p) => p.id === tester.id).nameGuess === "Robin Lee", named.body);
+    check("long write-in rejected", (await writeIn(tester.id, "x".repeat(61))).status === 422);
+
+    const before = await call("GET", "weeks/11/results", { token });
+    check("no bonus marker before the reveal", before.body.rows.every((r) => r.bonus === false), before.body.rows);
+    const beforeTotal = before.body.rows.find((r) => r.playerId === tester.id).total;
+
+    await set({ bonusRevealed: true });
+    const shown = (await call("GET", "bonus", { token })).body.bonus;
+    check("reveal shows answer, winners and write-ins", shown.revealedAnswer === "GIRL" && JSON.stringify(shown.winnerNames) === JSON.stringify(["Tester"]) && shown.nameGuesses.some((n) => n.name === "SecretName"), shown);
+    const late = await guess(tester.id, "BOY");
+    check("guessing closes at the reveal", late.status === 422 && /already been revealed/.test(late.body.error.message), late.body);
+    const after = await call("GET", "weeks/11/results", { token });
+    const row = after.body.rows.find((r) => r.playerId === tester.id);
+    check("winner marked in results with the extra point", row.bonus === true && row.total === beforeTotal + 1, row);
+    check("others not marked", after.body.rows.filter((r) => r.playerId !== tester.id).every((r) => r.bonus === false), after.body.rows);
+
+    if (demoToken) {
+      check("demo account never sees the real question", (await call("GET", "bonus", { token: demoToken })).body.bonus === null);
+    }
+
+    await set({ introMarkdown: "Hi\n<https://giphy.com/gifs/cat-dance-abc123>\nhttps://i.imgur.com/xyz" });
+    const intro = (await call("GET", `weeks/11/picks?playerId=${tester.id}`, { token })).body.week.introMarkdown;
+    check("pasted image links arrive as markdown images, as on the website", intro === "Hi\n![](https://media.giphy.com/media/abc123/giphy.gif)\n![](https://i.imgur.com/xyz)", intro);
+  } finally {
+    await db.bonusGuess.deleteMany({ where: { weekId: week.id } });
+    await set({ bonusEnabled: false, bonusAnswer: null, bonusRevealed: false, bonusHints: null, bonusImageUrl: null, introMarkdown: original });
+    await db.$disconnect();
+  }
 }
 
 async function main() {
@@ -121,8 +205,8 @@ async function main() {
   check("burned number rejected with validator message", used.status === 422 && /used up/.test(used.body.error.message), used.body);
   const dupes = await call("PUT", "weeks/11/picks", { token, body: { playerId: tester.id, picks: mk([4, 4, 3, 2]) } });
   check("duplicate confidence rejected", dupes.status === 422 && /unique/.test(dupes.body.error.message), dupes.body);
-  const partial = await call("PUT", "weeks/11/picks", { token, body: { playerId: tester.id, picks: mk([4, 3, 2, 1]).slice(0, 3) } });
-  check("missing a game rejected", partial.status === 422, partial.body);
+  const none = await call("PUT", "weeks/11/picks", { token, body: { playerId: tester.id, picks: [] } });
+  check("empty submission rejected", none.status === 422 && /at least one/.test(none.body.error.message), none.body);
   const lockedPick = await call("PUT", "weeks/11/picks", {
     token,
     body: { playerId: tester.id, picks: [{ gameId: s.games[0].id, pickedTeam: "NYJ", confidence: 4 }, ...mk([3, 2, 1, 4]).slice(0, 3)] },
@@ -134,6 +218,13 @@ async function main() {
   check("valid picks saved, state returned", okPut.status === 200 && okPut.body.games[1].myPick?.confidence === 4, okPut.body);
   const kidState = await call("GET", `weeks/11/picks?playerId=${kid.id}`, { token });
   check("kid's picks are separate", kidState.body.games.every((g) => g.myPick === null));
+
+  const one = await call("PUT", "weeks/11/picks", { token, body: { playerId: kid.id, picks: mk([4, 3, 2, 1]).slice(0, 1) } });
+  check("one game can be saved on its own", one.status === 200 && one.body.games[1].myPick?.confidence === 4 && one.body.games.slice(2).every((g) => g.myPick === null), one.body);
+  const clash = await call("PUT", "weeks/11/picks", { token, body: { playerId: kid.id, picks: mk([4, 4, 2, 1]).slice(1, 2) } });
+  check("number held by another saved pick rejected", clash.status === 422 && /already on another pick/.test(clash.body.error.message), clash.body);
+  const second = await call("PUT", "weeks/11/picks", { token, body: { playerId: kid.id, picks: mk([4, 3, 2, 1]).slice(1, 2) } });
+  check("a second game keeps the first", second.status === 200 && second.body.games[1].myPick?.confidence === 4 && second.body.games[2].myPick?.confidence === 3, second.body);
 
   console.log("results (server-side redaction)");
   const res = await call("GET", "weeks/11/results", { token });
@@ -152,8 +243,10 @@ async function main() {
 
   console.log("standings");
   const st = await call("GET", "standings", { token });
-  check("standings 200 with 2 rows", st.status === 200 && st.body.rows.length === 2, st.body);
-  check("tied players share T-N label", st.body.rows.every((r) => r.tied === (st.body.rows[0].bestTotal === st.body.rows[1].bestTotal)), st.body.rows.map((r) => [r.rankLabel, r.bestTotal]));
+  // Kid is listed too now that the one-game test above saved picks for them.
+  check("standings 200 with 3 rows", st.status === 200 && st.body.rows.length === 3, st.body);
+  const [first, runnerUp] = ["Tester", "Other"].map((n) => st.body.rows.find((r) => r.name === n));
+  check("tied players share T-N label", first.bestTotal === runnerUp.bestTotal && first.tied && runnerUp.tied && first.rankLabel === runnerUp.rankLabel, st.body.rows.map((r) => [r.rankLabel, r.bestTotal]));
   check("week 11 held out (incomplete)", st.body.rows[0].weekly.find((w) => w.weekNumber === 11)?.complete === false);
   check("no drops yet (1 graded week)", st.body.dropCount === 0);
 
@@ -167,6 +260,8 @@ async function main() {
   check("empty player name rejected", (await call("POST", "players", { token, body: { name: " " } })).status === 422);
   const np = await call("POST", "players", { token, body: { name: "Cousin" } });
   check("player created", np.status === 201 && np.body.player.name === "Cousin", np.body);
+
+  await bonusTests({ token, tester, kid, demoToken });
 
   console.log("devices (push registration)");
   const apns = "ab".repeat(32);
