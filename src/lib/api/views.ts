@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getBonusWinners } from "@/lib/bonus";
+import { autoEmbedImageUrls } from "@/lib/markdown";
 import type { Season } from "@prisma/client";
 import { getSeasonWeeks, pickCurrentWeek } from "@/lib/season";
 import {
@@ -141,7 +142,10 @@ export async function buildPicksState({
     week: {
       weekNumber: week.weekNumber,
       gameCount: week.games.length,
-      introMarkdown: week.introMarkdown,
+      // Pasted image links are turned into markdown images here, by the same
+      // function the website uses, so the app never needs its own list of
+      // which links count as images.
+      introMarkdown: autoEmbedImageUrls(week.introMarkdown),
     },
     player,
     games: states.map(({ game: g, lockTime, locked }) => {
@@ -267,6 +271,8 @@ export async function buildResults({
         isMine,
         total: totalVisible ? total : null,
         totalVisible,
+        // Earned this week's bonus point (only ever true after the reveal).
+        bonus: Boolean(scores.get(player.id)?.bonus),
         complete,
         picks: week.games.map((g) => {
           const pick = picks.find((p) => p.playerId === player.id && p.gameId === g.id);

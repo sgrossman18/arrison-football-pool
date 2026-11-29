@@ -55,8 +55,8 @@ export async function getBonusWinners(weekIds: string[]): Promise<Map<string, st
 // and drops back to the Egg once that week has passed. An admin can preview any
 // week by number; otherwise a week that isn't switched on falls back to the
 // current one so the page has something to show.
-export async function getBonusWeek(previewWeekNumber?: number) {
-  const weeks = await getSeasonWeeks();
+export async function getBonusWeek(previewWeekNumber?: number, forSeason?: { id: string }) {
+  const weeks = await getSeasonWeeks(forSeason);
   if (previewWeekNumber != null) {
     const found = weeks.find((w) => w.weekNumber === previewWeekNumber);
     if (found) return found;

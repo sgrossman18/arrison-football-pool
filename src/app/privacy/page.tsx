@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   description: "What the Arrison Football Pool website and iOS app collect, and why.",
 };
 
-const UPDATED = "November 15, 2026";
+const UPDATED = "November 29, 2026";
 
 // Public page (no sign-in) — linked from the iOS app and the App Store listing.
 export default function PrivacyPage() {
@@ -41,8 +41,10 @@ export default function PrivacyPage() {
           administrators can read these.
         </li>
         <li>
-          <strong>Bonus point guesses</strong> — your guess on the occasional bonus-point question.
-          Guesses stay hidden from other players until the answer is revealed.
+          <strong>Bonus point guesses</strong> — your guess on the occasional bonus-point question,
+          and any just-for-fun write-in that goes with it. Guesses stay hidden from other players
+          until the answer is revealed. After that, write-ins and the names of players who guessed
+          right are shown to the pool.
         </li>
         <li>
           <strong>Push notification token</strong> — if you turn on notifications in the app, Apple
@@ -77,7 +79,7 @@ export default function PrivacyPage() {
       <p>
         We keep your information while your account exists. You can delete your account at any time in
         the iPhone app (<strong>Account → Delete account</strong>). That permanently removes your sign-in,
-        the players you manage, all of their picks, your egg guesses and your notification tokens. You
+        the players you manage, all of their picks and bonus point guesses, your egg guesses and your notification tokens. You
         can also ask the pool administrator to delete your data{contact ? <> by emailing <a href={`mailto:${contact}`}>{contact}</a></> : null}.
       </p>
 
