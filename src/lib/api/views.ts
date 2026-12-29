@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { getBonusWinners } from "@/lib/bonus";
 import { autoEmbedImageUrls } from "@/lib/markdown";
 import type { Season } from "@prisma/client";
-import { getSeasonWeeks, pickCurrentWeek } from "@/lib/season";
+import { getSeasonWeeks, pickCurrentWeek, seasonYearFor } from "@/lib/season";
 import {
   effectiveLockTime,
   gameLockTime,
@@ -30,7 +30,7 @@ import { serverTime } from "@/lib/api/http";
 // The App Review fixture season is stored under a reserved internal year; show
 // the current calendar year instead.
 function displayYear(season: Season): number {
-  return season.year === DEMO_SEASON_YEAR ? new Date().getFullYear() : season.year;
+  return season.year === DEMO_SEASON_YEAR ? seasonYearFor(new Date()) : season.year;
 }
 
 export async function listPlayers(userId: string) {
