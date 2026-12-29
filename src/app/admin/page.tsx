@@ -58,7 +58,7 @@ export default async function AdminDashboard() {
               )}
             </span>
             <span className="text-sm text-muted">
-              {w.games.length} game{w.games.length === 1 ? "" : "s"} set up
+              {w.games.length} game{w.games.length === 1 ? "" : "s"} {w.isDraft ? "selected" : "set up"}
             </span>
           </Link>
         ))}

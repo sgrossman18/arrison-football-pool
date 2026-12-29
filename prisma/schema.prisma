@@ -25,6 +25,7 @@ model User {
   eggSubmissions EggSubmission[]
   apiTokens     ApiToken[]
   deviceTokens  DeviceToken[]
+  gameMarks     GameMark[]
 }
 
 // The actual pool participant/picker. Usually one Player per User, but a
@@ -153,8 +154,23 @@ model Game {
   status       String    @default("SCHEDULED")
   updatedAt    DateTime  @updatedAt
 
-  week  Week   @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  week  Week       @relation(fields: [weekId], references: [id], onDelete: Cascade)
   picks Pick[]
+  marks GameMark[]
+}
+
+// An admin's selection of a game while its week is a draft, so the others can
+// see who wants what.
+model GameMark {
+  id        String   @id @default(cuid())
+  gameId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, userId])
 }
 
 model Pick {
