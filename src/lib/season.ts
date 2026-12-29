@@ -2,10 +2,17 @@ import { prisma } from "@/lib/db";
 import { effectiveLockTime } from "@/lib/locking";
 import { currentWeekExpiry } from "@/lib/timezone";
 
-// One season per calendar year the NFL season starts in. Auto-creates the
-// current year's season the first time anything needs it.
+// The NFL season under way on `date`, named for the year it starts in. The last
+// weeks and the playoffs run into January and February, which still belong to
+// the previous year's season.
+export function seasonYearFor(date: Date): number {
+  const year = date.getUTCFullYear();
+  return date.getUTCMonth() < 2 ? year - 1 : year;
+}
+
+// One season per NFL season. Auto-creates it the first time anything needs it.
 export async function getOrCreateCurrentSeason() {
-  const year = new Date().getFullYear();
+  const year = seasonYearFor(new Date());
   let season = await prisma.season.findUnique({ where: { year } });
   if (!season) {
     season = await prisma.season.create({ data: { year } });

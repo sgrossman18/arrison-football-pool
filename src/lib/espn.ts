@@ -38,7 +38,8 @@ export async function fetchWeekScoreboard(
   week: number,
   seasontype = 2,
 ): Promise<EspnGameResult[]> {
-  const url = `${SCOREBOARD_URL}?year=${year}&week=${week}&seasontype=${seasontype}`;
+  // `dates` picks the season; ESPN silently ignores a `year` parameter.
+  const url = `${SCOREBOARD_URL}?dates=${year}&week=${week}&seasontype=${seasontype}`;
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(`ESPN scoreboard request failed: ${res.status}`);
