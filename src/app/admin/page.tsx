@@ -15,6 +15,8 @@ export default async function AdminDashboard() {
     include: { games: true },
   });
 
+  const draft = weeks.find((w) => w.isDraft);
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
@@ -34,7 +36,7 @@ export default async function AdminDashboard() {
               type="submit"
               className="rounded-lg bg-accent text-white px-4 py-2 text-sm font-semibold hover:bg-accent-strong transition-colors shadow-sm"
             >
-              + Create Week {(weeks[0]?.weekNumber ?? 0) + 1}
+              {draft ? `Finish Week ${draft.weekNumber}` : `+ Set up Week ${(weeks[0]?.weekNumber ?? 0) + 1}`}
             </button>
           </form>
         </div>
@@ -47,7 +49,14 @@ export default async function AdminDashboard() {
             href={`/admin/weeks/${w.id}`}
             className="rounded-2xl border border-border bg-surface shadow-sm p-4 flex items-center justify-between hover:border-accent/50 transition-colors"
           >
-            <span className="font-semibold">Week {w.weekNumber}</span>
+            <span className="font-semibold">
+              Week {w.weekNumber}
+              {w.isDraft && (
+                <span className="ml-2 rounded-full bg-gold/20 text-gold px-2.5 py-0.5 text-xs">
+                  Draft — players can&apos;t see it
+                </span>
+              )}
+            </span>
             <span className="text-sm text-muted">
               {w.games.length} game{w.games.length === 1 ? "" : "s"} set up
             </span>

@@ -27,7 +27,7 @@ export async function savePicks({
     where: { id: weekId },
     include: { games: true, lockOverrides: true },
   });
-  if (!week) return { ok: false, error: "Week not found." };
+  if (!week || week.isDraft) return { ok: false, error: "Week not found." };
 
   const weekLock = { locksAt: week.locksAt, gameKickoffs: week.games.map((g) => g.kickoff) };
   const overrides = week.lockOverrides.map((o) => ({ playerId: o.playerId, expiresAt: o.expiresAt }));

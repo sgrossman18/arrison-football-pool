@@ -16,7 +16,7 @@ export default async function StandingsPage() {
 
   const season = await getOrCreateCurrentSeason();
   const weeks = await prisma.week.findMany({
-    where: { seasonId: season.id },
+    where: { seasonId: season.id, isDraft: false },
     orderBy: { weekNumber: "asc" },
     include: { games: true },
   });

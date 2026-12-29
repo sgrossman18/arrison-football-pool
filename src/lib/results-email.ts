@@ -42,10 +42,10 @@ function table(headers: string[], rows: string[][], rightFrom: number): string {
 // content goes to everyone, so it's built once here and sent per login.
 export async function buildResultsEmail(weekId: string) {
   const week = await prisma.week.findUnique({ where: { id: weekId } });
-  if (!week) return null;
+  if (!week || week.isDraft) return null;
 
   const weeks = await prisma.week.findMany({
-    where: { seasonId: week.seasonId, weekNumber: { lte: week.weekNumber } },
+    where: { seasonId: week.seasonId, isDraft: false, weekNumber: { lte: week.weekNumber } },
     orderBy: { weekNumber: "asc" },
     include: { games: true },
   });

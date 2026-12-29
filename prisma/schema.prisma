@@ -99,6 +99,9 @@ model Week {
   // Set once the weekly results/standings email goes out, so the scheduled job
   // (which may run more than once) can never send it twice.
   resultsEmailSentAt DateTime?
+  // True while an admin is still choosing the week's games. Players, emails and
+  // score syncs skip draft weeks until "Go live".
+  isDraft       Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

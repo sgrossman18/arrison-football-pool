@@ -30,6 +30,11 @@ export type EspnGameResult = {
   awayScore: number | null;
   status: "SCHEDULED" | "IN_PROGRESS" | "FINAL";
   kickoff: string;
+  // False when the time of day hasn't been announced yet.
+  timeKnown: boolean;
+  // Betting line as ESPN words it, e.g. "CIN -8.5"; gone once a game starts.
+  spread: string | null;
+  overUnder: number | null;
 };
 
 // seasontype: 2 = regular season, 3 = postseason
@@ -73,6 +78,9 @@ export async function fetchWeekScoreboard(
           away.score !== undefined && away.score !== null ? Number(away.score) : null,
         status,
         kickoff: competition.date ?? event.date,
+        timeKnown: competition.timeValid !== false,
+        spread: competition.odds?.[0]?.details ?? null,
+        overUnder: competition.odds?.[0]?.overUnder ?? null,
       });
     } catch {
       // Skip anything we can't parse rather than failing the whole sync.

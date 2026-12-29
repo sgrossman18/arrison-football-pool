@@ -15,6 +15,9 @@ export async function sendRemindersForWeek(weekId: string, opts: { dryRun?: bool
     include: { games: true },
   });
   if (!week) return { sent: 0, recipients: [] as string[], error: "Week not found." };
+  if (week.isDraft) {
+    return { sent: 0, recipients: [] as string[], error: "This week isn't live yet." };
+  }
   if (week.games.length === 0) {
     return { sent: 0, recipients: [] as string[], error: "No games set up yet." };
   }

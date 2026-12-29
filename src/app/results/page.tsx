@@ -22,7 +22,7 @@ export default async function ResultsPage({
 
   const season = await getOrCreateCurrentSeason();
   const weeks = await prisma.week.findMany({
-    where: { seasonId: season.id },
+    where: { seasonId: season.id, isDraft: false },
     orderBy: { weekNumber: "desc" },
     select: { id: true, weekNumber: true },
   });
@@ -43,7 +43,7 @@ export default async function ResultsPage({
     },
   });
 
-  if (!week) {
+  if (!week || week.isDraft) {
     return <div className="text-muted">Week not found.</div>;
   }
 

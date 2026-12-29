@@ -195,7 +195,7 @@ export async function buildResults({
 
   const weekNumbers = (
     await prisma.week.findMany({
-      where: { seasonId: season.id, games: { some: {} } },
+      where: { seasonId: season.id, isDraft: false, games: { some: {} } },
       orderBy: { weekNumber: "desc" },
       select: { weekNumber: true },
     })
@@ -205,7 +205,7 @@ export async function buildResults({
     where: { seasonId_weekNumber: { seasonId: season.id, weekNumber } },
     include: { games: { orderBy: [{ sortOrder: "asc" }, { kickoff: "asc" }] } },
   });
-  if (!week || week.games.length === 0) throw notFound("That week isn't set up yet.");
+  if (!week || week.isDraft || week.games.length === 0) throw notFound("That week isn't set up yet.");
 
   const picks = await prisma.pick.findMany({
     where: { gameId: { in: week.games.map((g) => g.id) } },
@@ -305,7 +305,7 @@ export async function buildStandings(userId: string, season: Season) {
   await maybeSyncActiveWeeks();
 
   const weeks = await prisma.week.findMany({
-    where: { seasonId: season.id, games: { some: {} } },
+    where: { seasonId: season.id, isDraft: false, games: { some: {} } },
     orderBy: { weekNumber: "asc" },
     include: { games: true },
   });
