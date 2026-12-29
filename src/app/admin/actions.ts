@@ -17,10 +17,16 @@ import { effectiveLockTime } from "@/lib/locking";
 import { computeGameLocks } from "@/lib/lock-schedule";
 import { isBonusChoice } from "@/lib/bonus";
 import { findNumberClashes } from "@/lib/merge-check";
+import { fetchSlate, findInSlate, type SlateGame } from "@/lib/slate";
+import { teamName } from "@/lib/teams";
 
+// Starts the next week as a draft holding every game on the NFL schedule, for
+// an admin to trim before going live.
 export async function createNextWeek() {
   await requireAdmin();
   const season = await getOrCreateCurrentSeason();
+  const draft = await prisma.week.findFirst({ where: { seasonId: season.id, isDraft: true } });
+  if (draft) redirect(`/admin/weeks/${draft.id}`);
   const last = await prisma.week.findFirst({
     where: { seasonId: season.id },
     orderBy: { weekNumber: "desc" },
@@ -50,10 +56,100 @@ export async function createNextWeek() {
       seasonId: season.id,
       weekNumber: (last?.weekNumber ?? 0) + 1,
       locksAt: easternDateAt1pmToUtc(defaultDeadlineDate),
+      isDraft: true,
     },
   });
+  // If ESPN is unreachable the draft starts empty and offers to load later.
+  const slate = await fetchSlate(season.year, week.weekNumber).catch(() => []);
+  await addToDraft(week, slate);
   revalidatePath("/admin");
   redirect(`/admin/weeks/${week.id}`);
+}
+
+// Adds the not-yet-started games from `slate` that the week doesn't have.
+async function addToDraft(week: { id: string; locksAt: Date | null }, slate: SlateGame[]) {
+  const existing = await prisma.game.findMany({ where: { weekId: week.id } });
+  const have = new Set(existing.map((g) => findInSlate(slate, g)?.espnEventId));
+  const missing = slate.filter((s) => !s.started && !have.has(s.espnEventId));
+  const last = Math.max(0, ...existing.map((g) => g.sortOrder));
+  await prisma.game.createMany({
+    data: missing.map((s, i) => ({
+      weekId: week.id,
+      espnEventId: s.espnEventId,
+      homeTeam: s.homeTeam,
+      awayTeam: s.awayTeam,
+      startTime: s.timeKnown ? s.kickoff : null,
+      kickoff: week.locksAt ?? s.kickoff,
+      sortOrder: last + i + 1,
+    })),
+  });
+}
+
+// Puts schedule games back into a draft: one by ESPN id, or all that are missing.
+export async function addSlateGames(weekId: string, espnEventId?: string) {
+  await requireAdmin();
+  const week = await prisma.week.findUnique({ where: { id: weekId }, include: { season: true } });
+  if (!week?.isDraft) return;
+  const slate = await fetchSlate(week.season.year, week.weekNumber);
+  await addToDraft(week, espnEventId ? slate.filter((s) => s.espnEventId === espnEventId) : slate);
+  revalidatePath(`/admin/weeks/${weekId}`);
+}
+
+// Makes a draft week visible to players, setting game order and early lock
+// times from the current schedule.
+export async function publishWeek(weekId: string) {
+  await requireAdmin();
+  const week = await prisma.week.findUnique({ where: { id: weekId }, include: { season: true, games: true } });
+  if (!week) return { ok: false as const, error: "Week not found." };
+  if (!week.isDraft) return { ok: true as const };
+  if (week.games.length === 0) return { ok: false as const, error: "Keep at least one game." };
+
+  const now = new Date();
+  if (!week.locksAt || week.locksAt <= now) {
+    return { ok: false as const, error: "Set a deadline in the future first." };
+  }
+
+  // Times can move after the draft was made. If ESPN is unreachable, use the
+  // ones saved with each game.
+  const slate = await fetchSlate(week.season.year, week.weekNumber).catch(() => []);
+  const games = [];
+  for (const game of week.games) {
+    const listed = findInSlate(slate, game);
+    const name = `${teamName(game.awayTeam)} at ${teamName(game.homeTeam)}`;
+    if (listed && !listed.timeKnown) {
+      return {
+        ok: false as const,
+        error: `${name} doesn't have a kickoff time yet. Try again once it's announced, or remove it.`,
+      };
+    }
+    const start = listed?.kickoff ?? game.startTime;
+    if (listed?.started || (start && start <= now)) {
+      return { ok: false as const, error: `${name} has already kicked off. Remove it first.` };
+    }
+    games.push({ id: game.id, start, espnEventId: listed?.espnEventId ?? game.espnEventId, sortOrder: game.sortOrder });
+  }
+
+  const locks = computeGameLocks(games, week.locksAt);
+  games.sort(
+    (a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.sortOrder - b.sortOrder,
+  );
+  await prisma.$transaction([
+    ...games.map((g, i) =>
+      prisma.game.update({
+        where: { id: g.id },
+        data: {
+          startTime: g.start,
+          espnEventId: g.espnEventId,
+          locksAt: locks.get(g.id) ?? null,
+          sortOrder: i + 1,
+        },
+      }),
+    ),
+    prisma.week.update({ where: { id: weekId }, data: { isDraft: false } }),
+  ]);
+
+  revalidatePath("/", "layout");
+  return { ok: true as const };
 }
 
 export async function updateIntro(weekId: string, introMarkdown: string) {
@@ -435,7 +531,10 @@ export async function setLocksFromSchedule(weekId: string) {
   if ("error" in matched) return { ok: false as const, error: matched.error };
   const { startById } = matched;
 
-  const locks = computeGameLocks(week.games.map((g) => ({ id: g.id, start: startById.get(g.id) ?? null })));
+  const locks = computeGameLocks(
+    week.games.map((g) => ({ id: g.id, start: startById.get(g.id) ?? null })),
+    week.locksAt,
+  );
   await prisma.$transaction(
     week.games
       .filter((g) => startById.has(g.id))

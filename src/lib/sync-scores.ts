@@ -28,6 +28,7 @@ export async function maybeSyncActiveWeeks() {
 export async function syncAllActiveWeeks() {
   const weeks = await prisma.week.findMany({
     where: {
+      isDraft: false,
       games: { some: { status: { not: "FINAL" } } },
       season: { year: { not: DEMO_SEASON_YEAR } }, // the App Review fixture isn't real
     },

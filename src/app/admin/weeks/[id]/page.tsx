@@ -14,6 +14,7 @@ import DeleteWeekButton from "@/components/DeleteWeekButton";
 import SendResultsButton from "@/components/SendResultsButton";
 import SortGamesButton from "@/components/SortGamesButton";
 import SetLocksButton from "@/components/SetLocksButton";
+import DraftSlate from "@/components/DraftSlate";
 import BonusImageField from "@/components/BonusImageField";
 import {
   addGame,
@@ -99,6 +100,8 @@ export default async function WeekEditorPage({
           Pick the ~5 closest matchups (by Vegas spread), ignoring Thursday night.
         </p>
       </div>
+
+      {week.isDraft && <DraftSlate week={week} />}
 
       {/* Bonus point */}
       <section id="bonus">
@@ -309,7 +312,7 @@ export default async function WeekEditorPage({
       </section>
 
       {/* Submission status */}
-      {totalGames > 0 && allPlayers.length > 0 && (
+      {!week.isDraft && totalGames > 0 && allPlayers.length > 0 && (
         <section>
           <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
             <h2 className="text-lg font-bold">
@@ -359,7 +362,7 @@ export default async function WeekEditorPage({
       )}
 
       {/* Results email */}
-      {totalGames > 0 && (
+      {!week.isDraft && totalGames > 0 && (
         <section>
           <h2 className="text-lg font-bold mb-1">Results email</h2>
           <p className="text-sm text-muted mb-3">
@@ -377,127 +380,129 @@ export default async function WeekEditorPage({
       )}
 
       {/* Games */}
-      <section>
-        <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
-          <h2 className="text-lg font-bold">Games</h2>
-          {week.games.length > 1 && <SortGamesButton weekId={week.id} />}
-        </div>
-        <p className="text-sm text-muted mb-3">
-          This is the order everyone sees. Use the arrows to reorder, or sort by game time to
-          line them up chronologically.
-        </p>
-        <div className="mb-3">
-          <p className="text-sm text-muted mb-2">
-            Picks lock at the week deadline, except games with their own lock time below. Once a
-            game locks, its pick and the confidence number on it are final, and each locked game a player
-            skipped burns their largest free number. Weeks with more than
-            5 games can&apos;t be dropped in the season standings.
+      {!week.isDraft && (
+        <section>
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+            <h2 className="text-lg font-bold">Games</h2>
+            {week.games.length > 1 && <SortGamesButton weekId={week.id} />}
+          </div>
+          <p className="text-sm text-muted mb-3">
+            This is the order everyone sees. Use the arrows to reorder, or sort by game time to
+            line them up chronologically.
           </p>
-          {week.games.length > 0 && <SetLocksButton weekId={week.id} />}
-        </div>
-        <div className="flex flex-col gap-3">
-          {week.games.map((g, idx) => (
-            <form
-              key={g.id}
-              action={async (formData: FormData) => {
-                "use server";
-                await updateGame(g.id, week.id, {
-                  homeTeam: String(formData.get("homeTeam")),
-                  awayTeam: String(formData.get("awayTeam")),
-                  locksAt: String(formData.get("locksAt") ?? ""),
-                });
-              }}
-              className="rounded-2xl border border-border bg-surface shadow-sm p-4 flex items-center gap-3 flex-wrap"
-            >
-              <div className="flex flex-col -my-1">
-                <button
-                  type="submit"
-                  aria-label="Move up"
-                  disabled={idx === 0}
-                  formNoValidate
-                  formAction={async () => {
-                    "use server";
-                    await moveGame(g.id, week.id, "up");
-                  }}
-                  className="text-muted hover:text-accent disabled:opacity-25 disabled:hover:text-muted leading-none px-1 py-0.5"
-                >
-                  ▲
-                </button>
-                <button
-                  type="submit"
-                  aria-label="Move down"
-                  disabled={idx === week.games.length - 1}
-                  formNoValidate
-                  formAction={async () => {
-                    "use server";
-                    await moveGame(g.id, week.id, "down");
-                  }}
-                  className="text-muted hover:text-accent disabled:opacity-25 disabled:hover:text-muted leading-none px-1 py-0.5"
-                >
-                  ▼
-                </button>
-              </div>
-              <TeamSelect name="awayTeam" defaultValue={g.awayTeam} className={INPUT} />
-              <span className="text-muted">@</span>
-              <TeamSelect name="homeTeam" defaultValue={g.homeTeam} className={INPUT} />
-              <label className="flex items-center gap-1.5 text-xs text-muted">
-                Locks
-                <input
-                  type="datetime-local"
-                  name="locksAt"
-                  defaultValue={g.locksAt ? utcToEasternDatetimeLocal(g.locksAt) : ""}
-                  className={INPUT}
-                />
-                <span>{g.locksAt ? "ET" : "(week deadline)"}</span>
-              </label>
-              <button type="submit" className={BTN_PRIMARY}>
-                Save
-              </button>
-              {g.startTime && (
-                <span className="text-xs text-muted">{formatEastern(g.startTime)}</span>
-              )}
-              <span className="text-xs text-muted font-medium">
-                {g.status}
-                {g.status === "FINAL" ? ` ${g.awayScore}-${g.homeScore}` : ""}
-              </span>
-              <span className="flex-1" />
-              <button
-                formAction={async () => {
-                  "use server";
-                  await deleteGame(g.id, week.id);
-                }}
-                className="text-xs text-red-600 hover:underline font-medium"
-              >
-                Remove
-              </button>
-            </form>
-          ))}
-
-          {week.locksAt ? (
-            <form
-              action={async (formData: FormData) => {
-                "use server";
-                await addGame(week.id, {
-                  homeTeam: String(formData.get("homeTeam")),
-                  awayTeam: String(formData.get("awayTeam")),
-                });
-              }}
-              className="rounded-2xl border-2 border-dashed border-border p-4 flex items-center gap-3 flex-wrap"
-            >
-              <TeamSelect name="awayTeam" placeholder="Away team" className={INPUT} />
-              <span className="text-muted">@</span>
-              <TeamSelect name="homeTeam" placeholder="Home team" className={INPUT} />
-              <button type="submit" className={BTN_OUTLINE_ACCENT}>
-                + Add game
-              </button>
-            </form>
-          ) : (
-            <p className="text-sm text-muted rounded-2xl border-2 border-dashed border-border p-4">
-              Set the deadline above before adding games.
+          <div className="mb-3">
+            <p className="text-sm text-muted mb-2">
+              Picks lock at the week deadline, except games with their own lock time below. Once a
+              game locks, its pick and the confidence number on it are final, and each locked game a player
+              skipped burns their largest free number. Weeks with more than
+              5 games can&apos;t be dropped in the season standings.
             </p>
-          )}
-        </div>
-      </section>
+            {week.games.length > 0 && <SetLocksButton weekId={week.id} />}
+          </div>
+          <div className="flex flex-col gap-3">
+            {week.games.map((g, idx) => (
+              <form
+                key={g.id}
+                action={async (formData: FormData) => {
+                  "use server";
+                  await updateGame(g.id, week.id, {
+                    homeTeam: String(formData.get("homeTeam")),
+                    awayTeam: String(formData.get("awayTeam")),
+                    locksAt: String(formData.get("locksAt") ?? ""),
+                  });
+                }}
+                className="rounded-2xl border border-border bg-surface shadow-sm p-4 flex items-center gap-3 flex-wrap"
+              >
+                <div className="flex flex-col -my-1">
+                  <button
+                    type="submit"
+                    aria-label="Move up"
+                    disabled={idx === 0}
+                    formNoValidate
+                    formAction={async () => {
+                      "use server";
+                      await moveGame(g.id, week.id, "up");
+                    }}
+                    className="text-muted hover:text-accent disabled:opacity-25 disabled:hover:text-muted leading-none px-1 py-0.5"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="submit"
+                    aria-label="Move down"
+                    disabled={idx === week.games.length - 1}
+                    formNoValidate
+                    formAction={async () => {
+                      "use server";
+                      await moveGame(g.id, week.id, "down");
+                    }}
+                    className="text-muted hover:text-accent disabled:opacity-25 disabled:hover:text-muted leading-none px-1 py-0.5"
+                  >
+                    ▼
+                  </button>
+                </div>
+                <TeamSelect name="awayTeam" defaultValue={g.awayTeam} className={INPUT} />
+                <span className="text-muted">@</span>
+                <TeamSelect name="homeTeam" defaultValue={g.homeTeam} className={INPUT} />
+                <label className="flex items-center gap-1.5 text-xs text-muted">
+                  Locks
+                  <input
+                    type="datetime-local"
+                    name="locksAt"
+                    defaultValue={g.locksAt ? utcToEasternDatetimeLocal(g.locksAt) : ""}
+                    className={INPUT}
+                  />
+                  <span>{g.locksAt ? "ET" : "(week deadline)"}</span>
+                </label>
+                <button type="submit" className={BTN_PRIMARY}>
+                  Save
+                </button>
+                {g.startTime && (
+                  <span className="text-xs text-muted">{formatEastern(g.startTime)}</span>
+                )}
+                <span className="text-xs text-muted font-medium">
+                  {g.status}
+                  {g.status === "FINAL" ? ` ${g.awayScore}-${g.homeScore}` : ""}
+                </span>
+                <span className="flex-1" />
+                <button
+                  formAction={async () => {
+                    "use server";
+                    await deleteGame(g.id, week.id);
+                  }}
+                  className="text-xs text-red-600 hover:underline font-medium"
+                >
+                  Remove
+                </button>
+              </form>
+            ))}
+
+            {week.locksAt ? (
+              <form
+                action={async (formData: FormData) => {
+                  "use server";
+                  await addGame(week.id, {
+                    homeTeam: String(formData.get("homeTeam")),
+                    awayTeam: String(formData.get("awayTeam")),
+                  });
+                }}
+                className="rounded-2xl border-2 border-dashed border-border p-4 flex items-center gap-3 flex-wrap"
+              >
+                <TeamSelect name="awayTeam" placeholder="Away team" className={INPUT} />
+                <span className="text-muted">@</span>
+                <TeamSelect name="homeTeam" placeholder="Home team" className={INPUT} />
+                <button type="submit" className={BTN_OUTLINE_ACCENT}>
+                  + Add game
+                </button>
+              </form>
+            ) : (
+              <p className="text-sm text-muted rounded-2xl border-2 border-dashed border-border p-4">
+                Set the deadline above before adding games.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Intro / GIF */}
       <section>

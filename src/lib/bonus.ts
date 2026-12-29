@@ -56,11 +56,12 @@ export async function getBonusWinners(weekIds: string[]): Promise<Map<string, st
 // week by number; otherwise a week that isn't switched on falls back to the
 // current one so the page has something to show.
 export async function getBonusWeek(previewWeekNumber?: number, forSeason?: { id: string }) {
-  const weeks = await getSeasonWeeks(forSeason);
   if (previewWeekNumber != null) {
-    const found = weeks.find((w) => w.weekNumber === previewWeekNumber);
+    const all = await getSeasonWeeks(forSeason, { includeDrafts: true });
+    const found = all.find((w) => w.weekNumber === previewWeekNumber);
     if (found) return found;
   }
+  const weeks = await getSeasonWeeks(forSeason);
   const current = pickCurrentWeek(weeks);
   const live = weeks.filter(
     (w) => w.bonusEnabled && (!current || w.weekNumber >= current.weekNumber),

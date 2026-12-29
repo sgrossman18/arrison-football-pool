@@ -20,10 +20,11 @@ export async function getOrCreateCurrentSeason() {
   return season;
 }
 
-export async function getSeasonWeeks(forSeason?: { id: string }) {
+// Live weeks only, unless an admin screen asks for drafts too.
+export async function getSeasonWeeks(forSeason?: { id: string }, { includeDrafts = false } = {}) {
   const season = forSeason ?? (await getOrCreateCurrentSeason());
   return prisma.week.findMany({
-    where: { seasonId: season.id },
+    where: { seasonId: season.id, ...(!includeDrafts && { isDraft: false }) },
     orderBy: { weekNumber: "asc" },
     include: { games: { orderBy: [{ sortOrder: "asc" }, { kickoff: "asc" }] }, lockOverrides: true },
   });
