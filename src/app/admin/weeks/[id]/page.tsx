@@ -44,7 +44,7 @@ export default async function WeekEditorPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ bonus?: string; msg?: string }>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const { id } = await params;
   const { bonus: bonusStatus, msg: bonusMessage } = await searchParams;
 
@@ -101,7 +101,7 @@ export default async function WeekEditorPage({
         </p>
       </div>
 
-      {week.isDraft && <DraftSlate week={week} />}
+      {week.isDraft && <DraftSlate week={week} userId={session.user.id} />}
 
       {/* Bonus point */}
       <section id="bonus">
